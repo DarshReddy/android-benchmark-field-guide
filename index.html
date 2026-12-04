@@ -1,0 +1,645 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Android Benchmark Field Guide</title>
+<meta name="description" content="How we benchmarked a production Jetpack Compose app on four real Android phones with Macrobenchmark and Perfetto: the harness, the traps, the findings and the numbers.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&family=IBM+Plex+Mono:wght@400;500&family=Fraunces:opsz,wght@9..144,600&display=swap">
+<style>
+:root{
+  --bg:#f7f6f2;--surface:#ffffff;--ink:#1d1d1b;--ink-2:#55544f;--ink-3:#85847a;--line:#e2e0d8;
+  --accent:#8c3a1e;--accent-soft:#f3e4dc;--good:#2f6b3a;--good-soft:#e3efe5;--warn:#8a5f00;--warn-soft:#f6ecd1;--bad:#a52a2a;--bad-soft:#f6dede;
+  --mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+  --sans:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --display:"Fraunces",Georgia,serif;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#171614;--surface:#1f1e1b;--ink:#ecebe5;--ink-2:#b6b4aa;--ink-3:#85837a;--line:#34332e;
+  --accent:#e0906d;--accent-soft:#3a2418;--good:#8fcf9a;--good-soft:#1f3324;--warn:#e6c26a;--warn-soft:#3a2f12;--bad:#f09090;--bad-soft:#3d1c1c;
+  color-scheme:dark;}}
+:root[data-theme="dark"]{
+  --bg:#171614;--surface:#1f1e1b;--ink:#ecebe5;--ink-2:#b6b4aa;--ink-3:#85837a;--line:#34332e;
+  --accent:#e0906d;--accent-soft:#3a2418;--good:#8fcf9a;--good-soft:#1f3324;--warn:#e6c26a;--warn-soft:#3a2f12;--bad:#f09090;--bad-soft:#3d1c1c;
+  color-scheme:dark;}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:20px}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:16px;line-height:1.6;-webkit-text-size-adjust:100%}
+a{color:var(--accent);text-underline-offset:2px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr);max-width:1180px;margin:0 auto;padding:0 16px}
+@media (min-width:1060px){.layout{grid-template-columns:230px minmax(0,1fr);gap:56px;padding:0 32px}}
+nav.toc{display:none}
+@media (min-width:1060px){
+  nav.toc{display:block;position:sticky;top:0;align-self:start;max-height:100vh;overflow:auto;padding:48px 0 32px;font-size:13.5px}
+  nav.toc ol{list-style:none;margin:0;padding:0}
+  nav.toc li{margin:0}
+  nav.toc a{display:block;padding:4px 0 4px 12px;color:var(--ink-2);text-decoration:none;border-left:2px solid var(--line)}
+  nav.toc a:hover{color:var(--ink);border-left-color:var(--accent)}
+  nav.toc .lab{font-family:var(--mono);font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-3);margin:0 0 10px 14px}
+}
+main{min-width:0;padding:48px 0 96px;max-width:780px}
+header.hero{border-bottom:1px solid var(--line);padding-bottom:28px;margin-bottom:8px}
+.kicker{font-family:var(--mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--accent);margin:0 0 12px}
+h1{font-family:var(--display);font-weight:600;font-size:clamp(32px,6vw,46px);line-height:1.06;margin:0 0 16px;text-wrap:balance}
+.lede{font-size:18px;color:var(--ink-2);margin:0 0 20px;max-width:64ch}
+.meta{display:flex;flex-wrap:wrap;gap:6px 18px;font-family:var(--mono);font-size:12px;color:var(--ink-2)}
+.meta b{color:var(--ink);font-weight:500}
+h2{font-family:var(--display);font-weight:600;font-size:clamp(24px,4vw,29px);line-height:1.15;margin:64px 0 14px;text-wrap:balance}
+h2 .n{font-family:var(--mono);font-size:13px;color:var(--ink-3);font-weight:400;display:block;margin-bottom:6px;letter-spacing:.04em}
+h3{font-size:17.5px;font-weight:600;margin:34px 0 8px;text-wrap:balance}
+p{margin:0 0 14px}
+ul,ol{padding-left:22px;margin:6px 0 16px}
+li{margin:5px 0}
+code{font-family:var(--mono);font-size:.86em;background:var(--surface);border:1px solid var(--line);border-radius:3px;padding:0 4px;overflow-wrap:anywhere}
+pre{font-family:var(--mono);font-size:12.8px;line-height:1.55;background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:14px 16px;overflow-x:auto;margin:10px 0 18px}
+pre code{border:0;background:none;padding:0;font-size:inherit;overflow-wrap:normal}
+.c{color:var(--ink-3)}
+.tbl{overflow-x:auto;margin:10px 0 20px;border:1px solid var(--line);border-radius:6px;background:var(--surface)}
+table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:8px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+tr:last-child td{border-bottom:0}
+th{font-family:var(--mono);font-size:11px;letter-spacing:.05em;text-transform:uppercase;color:var(--ink-3);font-weight:500;white-space:nowrap}
+td.n,th.n{text-align:right;font-family:var(--mono);font-size:13px;white-space:nowrap}
+.cap{font-size:13px;color:var(--ink-3);margin:-12px 0 20px}
+.note{border-left:3px solid var(--accent);background:var(--accent-soft);padding:12px 16px;border-radius:0 6px 6px 0;margin:16px 0 20px}
+.note.good{border-color:var(--good);background:var(--good-soft)}
+.note.warn{border-color:var(--warn);background:var(--warn-soft)}
+.note.bad{border-color:var(--bad);background:var(--bad-soft)}
+.note p:last-child,.note ul:last-child{margin-bottom:0}
+.note .t{font-weight:600;display:block;margin-bottom:4px}
+.tldr{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:18px 22px;margin:28px 0 0}
+.tldr h2{margin:0 0 10px;font-size:20px}
+.tldr ol{margin:0;padding-left:20px}
+.tldr li{margin:7px 0}
+.finding{border:1px solid var(--line);border-radius:8px;background:var(--surface);padding:18px 20px 6px;margin:22px 0}
+.finding h3{margin-top:0}
+.finding .tbl{background:var(--bg)}
+.tag{display:inline-block;font-family:var(--mono);font-size:11px;letter-spacing:.04em;padding:1px 8px;border-radius:999px;margin-left:6px;vertical-align:2px;font-weight:500}
+.tag.bad{background:var(--bad-soft);color:var(--bad)}.tag.warn{background:var(--warn-soft);color:var(--warn)}.tag.good{background:var(--good-soft);color:var(--good)}.tag.info{background:var(--accent-soft);color:var(--accent)}
+.bar{display:grid;grid-template-columns:minmax(90px,150px) 1fr 64px;gap:10px;align-items:center;font-size:13px;margin:5px 0}
+.bar .lab{font-family:var(--mono);font-size:12px;color:var(--ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bar .track{height:12px;background:var(--bg);border:1px solid var(--line);border-radius:2px;overflow:hidden}
+.bar .fill{height:100%;background:var(--accent)}
+.bar .fill.mute{background:var(--ink-3)}.bar .fill.bad{background:var(--bad)}.bar .fill.good{background:var(--good)}
+.bar .val{font-family:var(--mono);font-size:12px;text-align:right;font-variant-numeric:tabular-nums}
+.bars{margin:12px 0 18px}
+.files{display:grid;grid-template-columns:1fr;gap:10px;margin:12px 0 20px}
+@media (min-width:640px){.files{grid-template-columns:1fr 1fr}}
+.file{border:1px solid var(--line);border-radius:6px;background:var(--surface);padding:12px 14px;text-decoration:none;color:var(--ink);display:block}
+.file:hover{border-color:var(--accent)}
+.file b{font-family:var(--mono);font-size:13px;font-weight:500;color:var(--accent)}
+.file span{display:block;font-size:13.5px;color:var(--ink-2);margin-top:3px}
+.check li{list-style:none;position:relative;padding-left:4px}
+.check{padding-left:24px}
+.check li::before{content:"☐";position:absolute;left:-22px;color:var(--ink-3)}
+footer{margin-top:72px;border-top:1px solid var(--line);padding-top:16px;font-size:13px;color:var(--ink-3)}
+.theme{position:fixed;right:14px;bottom:14px;font-family:var(--mono);font-size:12px;background:var(--surface);color:var(--ink-2);border:1px solid var(--line);border-radius:999px;padding:6px 12px;cursor:pointer}
+</style>
+</head>
+<body>
+<div class="layout">
+
+<nav class="toc" aria-label="Contents">
+  <p class="lab">Contents</p>
+  <ol>
+    <li><a href="#tldr">The short version</a></li>
+    <li><a href="#why">1 · Why we built a harness</a></li>
+    <li><a href="#build">2 · The build under test</a></li>
+    <li><a href="#session">3 · Keep the session alive</a></li>
+    <li><a href="#states">4 · Two compile states</a></li>
+    <li><a href="#journeys">5 · Journey design</a></li>
+    <li><a href="#runner">6 · The runner script</a></li>
+    <li><a href="#seam">7 · Trace sections that never ship</a></li>
+    <li><a href="#composition">8 · Composition tracing on Android 15+</a></li>
+    <li><a href="#power">9 · Energy without PowerMetric</a></li>
+    <li><a href="#devices">10 · Four phones, one table</a></li>
+    <li><a href="#findings">11 · What we found and fixed</a></li>
+    <li><a href="#method">12 · Method lessons</a></li>
+    <li><a href="#quirks">13 · Device and tool quirks</a></li>
+    <li><a href="#files">14 · The harness files</a></li>
+    <li><a href="#checklist">15 · Start-here checklist</a></li>
+  </ol>
+</nav>
+
+<main>
+<header class="hero">
+  <p class="kicker">Field guide · Android performance</p>
+  <h1>Benchmarking a Compose app on real phones</h1>
+  <p class="lede">We measured a production Jetpack Compose app on four Android phones with Macrobenchmark and Perfetto. This page tells you how we built the harness, why each part is there, where the tools lied to us, and which fixes moved the numbers.</p>
+  <div class="meta">
+    <span><b>Macrobenchmark</b> 1.5.0-rc02</span>
+    <span><b>UiAutomator</b> 2.4.0</span>
+    <span><b>tracing-perfetto</b> 1.0.1</span>
+    <span><b>runtime-tracing</b> 1.12.0</span>
+    <span><b>AGP</b> 9.4 · <b>Kotlin</b> 2.4</span>
+    <span>August 2026</span>
+  </div>
+</header>
+
+<section class="tldr" id="tldr">
+<h2>The short version</h2>
+<ol>
+  <li><b>Use <code>CompilationMode.Ignore</code> and set the compile state yourself.</b> On a user-build phone below API 34, the other modes reinstall the app to reset compilation, and that deletes your signed-in session.</li>
+  <li><b>Run with <code>am instrument</code>, not Gradle.</b> <code>connected*AndroidTest</code> uninstalls the app when it finishes.</li>
+  <li><b>Measure two compile states</b>, <code>verify</code> and <code>speed-profile</code>. The difference is what your baseline profile gives you.</li>
+  <li><b>Test on a low-end phone.</b> On a Pixel 4a the baseline profile gave nothing on cold start. On a moto g62 it gave −10 % cold start and −50 % reader jank (P99). One device would have told us the wrong story.</li>
+  <li><b>The worst frame was not where we looked.</b> The longest startup frame was a GPU shader compile for a splash animation. The fix was to draw nothing in the launch frame, not to draw less.</li>
+  <li><b>Compute self time.</b> Composition-tracing slices include their children. We almost refactored a screen for 0.5 ms because we read an inclusive 15.6 ms as its own cost.</li>
+  <li><b>5 iterations is too few for P99</b> on a noisy journey. Two identical builds differed by about 10 ms.</li>
+  <li><b>Put trace sections behind a build-variant seam</b>, so they exist in the profiling build and can never ship.</li>
+</ol>
+</section>
+
+<!-- 1 -->
+<h2 id="why"><span class="n">01</span>Why we built a harness</h2>
+<p>The app is an offline-first reader. It syncs content at startup, shows lists on two bottom tabs, opens long articles with tables, and shows a quiz in a bottom sheet. Before this work, the repository had no performance tests. We had opinions about what was slow, and no numbers.</p>
+<p>We wanted answers to these questions:</p>
+<ul>
+  <li>How long do cold and warm starts take on the phones our users have?</li>
+  <li>Do the list screens drop frames when the user flings?</li>
+  <li>What does it cost to open a heavy article, and where does that time go?</li>
+  <li>Does our baseline profile help? How much, and where?</li>
+  <li>How much memory, APK size and battery does the app use?</li>
+</ul>
+<p>We also wanted a harness that we can run again after every fix. A single profile tells you about one day. A repeatable runner tells you whether a change helped.</p>
+
+<!-- 2 -->
+<h2 id="build"><span class="n">02</span>The build under test</h2>
+<p>We measured the <code>benchmarkRelease</code> build type. The <code>androidx.baselineprofile</code> Gradle plugin creates it for you. It is the release build with R8 on, and it is profileable, so Perfetto can trace it.</p>
+<ul>
+  <li><b>Not a debug build.</b> A debuggable app turns off many ART optimizations, and debug has no R8. Its numbers do not tell you about the app your users run.</li>
+  <li><b>Real backend, real account.</b> The heavy screens show real content. The size and shape of that content (number of blocks, table sizes) drives the cost. Fake data gives fake numbers.</li>
+  <li><b>Physical phones, not emulators.</b> Emulators do not have real GPU drivers, real thermal limits or real power rails.</li>
+</ul>
+<p>The phones: Pixel 4a (Android 13, 60 Hz), Pixel 6a (Android 17, 60 Hz), Galaxy Z Flip6 (Android 16, 120 Hz) and moto g62 5G (Snapdragon 695, Android 13, 120 Hz). The moto is the low-end floor. At 120 Hz it has only 8.3 ms per frame.</p>
+
+<!-- 3 -->
+<h2 id="session"><span class="n">03</span>Keep the session alive</h2>
+<p>Every journey after the launch needs a signed-in user. We sign in once by hand on the phone. <code>StartupMode.COLD</code> kills the process but keeps app data, so one sign-in serves the full run. Two things in the default setup delete that data:</p>
+<div class="tbl"><table>
+<tr><th>What</th><th>Why it deletes the session</th><th>What we did</th></tr>
+<tr><td><code>CompilationMode.None()</code> / <code>Partial()</code></td><td>Below API 34, on a user build, the library can reset compilation only by reinstalling the APK. <code>cmd package compile --reset</code> is refused there: "Only the system can clear all profile data".</td><td>Use <code>CompilationMode.Ignore()</code>. Set the state by hand with <code>cmd package compile</code>.</td></tr>
+<tr><td>Gradle <code>connected*AndroidTest</code></td><td>The task uninstalls the target app when it finishes.</td><td>Run the test APK with <code>adb shell am instrument</code>.</td></tr>
+</table></div>
+<p>The recipe:</p>
+<pre><code><span class="c"># 1. Build both APKs once. install -r keeps app data.</span>
+./gradlew :app:assembleBenchmarkRelease :benchmark:assembleBenchmarkRelease
+adb install -r app/build/outputs/apk/benchmarkRelease/app-benchmarkRelease.apk
+adb install -r benchmark/build/outputs/apk/benchmarkRelease/benchmark-benchmarkRelease.apk
+<span class="c"># 2. Sign in on the phone by hand. Once.</span>
+
+<span class="c"># 3. Set a compile state ("verify" = no AOT, JIT only).</span>
+adb shell cmd package compile -f -m verify com.example.app
+
+<span class="c"># 4. Run one class. The label goes into the test name, so results stay attributable.</span>
+adb shell am instrument -w -r \
+  -e targetAppId com.example.app \
+  -e compileState verify \
+  -e class com.example.benchmark.StartupBenchmark \
+  com.example.benchmark/androidx.test.runner.AndroidJUnitRunner
+
+<span class="c"># 5. Pull traces NOW. The runner clears this folder when the next run starts.</span>
+adb shell find /storage/emulated/0/Android/media/com.example.benchmark -name '*.perfetto-trace'</code></pre>
+<p>In the test, <code>Ignore</code> plus a label from the arguments looks like this:</p>
+<pre><code>class CompilationPass(private val label: String) {
+    val mode: CompilationMode = CompilationMode.Ignore()
+    override fun toString() = label            <span class="c">// shows as cold[verify], cold[speed-profile]</span>
+}
+
+@RunWith(Parameterized::class)
+class StartupBenchmark(private val compilation: CompilationPass) {
+    companion object {
+        @JvmStatic @Parameterized.Parameters(name = "{0}")
+        fun passes() = listOf(CompilationPass(
+            InstrumentationRegistry.getArguments().getString("compileState") ?: "as-installed"))
+    }
+    <span class="c">// ... rule.measureRepeated(compilationMode = compilation.mode, ...)</span>
+}</code></pre>
+<p class="note"><span class="t">Filter by class, not by method</span><code>-e class Foo#method</code> does not match parameterized names such as <code>library[speed-profile]</code>. Pass whole classes.</p>
+
+<!-- 4 -->
+<h2 id="states"><span class="n">04</span>Two compile states, and why</h2>
+<div class="tbl"><table>
+<tr><th>State</th><th>What it simulates</th><th>Command</th></tr>
+<tr><td><code>verify</code></td><td>A fresh install before ART compiles anything in the background. The code runs in the interpreter and JIT.</td><td><code>cmd package compile -f -m verify</code></td></tr>
+<tr><td><code>speed-profile</code></td><td>The steady state: the code in your baseline profile is compiled ahead of time.</td><td><code>cmd package compile -f -m speed-profile</code></td></tr>
+</table></div>
+<p>Run every journey in both states. The difference between the two columns is what your baseline profile gives you, journey by journey. That told us where the profile helped (the reader: −40 % to −53 % load time) and where it did not (cold start on some phones).</p>
+<div class="note warn"><span class="t">Trap: "Success" does not mean speed-profile</span>
+<p>After an <code>install -r</code> that changed the dex, ART invalidates the old profiles. Then <code>compile -m speed-profile</code> prints <code>Success</code> and leaves the package at <code>verify</code>, because it has no profile to read. A benchmark launch does not run ProfileInstaller, so nothing installs the embedded profile for you. Always read back the state, and install the profile by hand if it is wrong:</p>
+<pre><code>adb shell dumpsys package com.example.app | grep -m1 'status='   <span class="c"># expect status=speed-profile</span>
+adb shell am broadcast -a androidx.profileinstaller.action.INSTALL_PROFILE \
+  -n com.example.app/androidx.profileinstaller.ProfileInstallReceiver
+adb shell cmd package compile -f -m speed-profile com.example.app</code></pre>
+<p>Right after an install, the package manager's own dexopt can also override your first compile for a few seconds. Our runner retries up to four times.</p>
+</div>
+
+<!-- 5 -->
+<h2 id="journeys"><span class="n">05</span>Journey design</h2>
+<p>We wrote four benchmark classes. Each one exists to answer one question from section 1.</p>
+<div class="tbl"><table>
+<tr><th>Class</th><th>Metrics</th><th>Mode</th><th class="n">Iter.</th></tr>
+<tr><td><b>Startup</b> cold + warm</td><td><code>StartupTimingMetric</code>, <code>MemoryUsageMetric(Max)</code>, <code>TraceSectionMetric</code> per sync step</td><td>COLD / WARM</td><td class="n">10</td></tr>
+<tr><td><b>List scroll</b> Home, Library</td><td><code>FrameTimingMetric</code></td><td>WARM</td><td class="n">5</td></tr>
+<tr><td><b>Reader</b> open an article by deep link, then fling</td><td><code>FrameTimingMetric</code>, trace sections for load + parse</td><td>COLD</td><td class="n">5</td></tr>
+<tr><td><b>Quiz sheet</b> open, page ×3, jump, close</td><td><code>FrameTimingMetric</code></td><td><code>null</code></td><td class="n">5</td></tr>
+</table></div>
+
+<h3>Rules we learned while we wrote them</h3>
+<ul>
+  <li><b>Kill the process again in <code>setupBlock</code> for cold runs.</b> A scheduled job (for example an analytics upload service) can start the process again between the library's kill and its "not running" check. One more <code>killProcess()</code> closes that gap.</li>
+  <li><b>Wait for real content after <code>startActivityAndWait()</code>.</b> It returns at the first frame. A splash screen and a startup sync come after it. Wait for an anchor on the first real screen.</li>
+  <li><b>Add <code>ReportDrawnWhen</code></b> to the first real screen (for example <code>ReportDrawnWhen { sections.isNotEmpty() }</code>). Without it, TTFD tells you nothing.</li>
+  <li><b>Deep links need a cold process.</b> A <code>VIEW</code> intent into a live process goes to <code>onNewIntent</code>, and the app lands wherever the last iteration left it.</li>
+  <li><b>A <code>startupMode</code> resets the app between setup and measure.</b> COLD kills the process; WARM recreates the activity. A journey that needs a screen already open in <code>setupBlock</code> must pass <code>startupMode = null</code> and call <code>killProcess()</code> itself at the start of setup.</li>
+  <li><b>Find the list again on each fling.</b> A lazy list's accessibility node is replaced when its content recomposes, so a handle you keep goes stale (<code>StaleObjectException</code>). Retry the lookup. Pick the largest <code>scrollable</code> node, because tables inside the list also scroll. Set a gesture margin so the fling does not hit the navigation bar.</li>
+  <li><b>Wait on the thing you measure, not its container.</b> The quiz sheet is on screen and animating before a question appears in it. We wait for the "Question 1 of N" counter, not the sheet.</li>
+  <li><b>Never change server state in a journey.</b> An answer tap writes a real attempt, and that question opens as answered from then on. Iteration 2 would then measure a different screen from iteration 1. Navigation only. A throwaway account is the only safe way to measure answers.</li>
+  <li><b>Use <code>Assume</code> for "nothing to measure", not a failure.</b> A short account on a tall screen has no list to fling. A frame metric over no scroll is noise with a number on it. But give the wait enough time: 5 s caused a false skip on the slowest phone right after sign-in.</li>
+</ul>
+<pre><code>@Test
+fun openAndPage() = rule.measureRepeated(
+    packageName = targetAppId(),
+    metrics = listOf(FrameTimingMetric()),
+    compilationMode = compilation.mode,
+    startupMode = null,                  <span class="c">// a startup mode resets the app between setup and measure</span>
+    iterations = 5,
+    setupBlock = {
+        pressHome()
+        killProcess()                    <span class="c">// fresh task, so the deep link lands on the reader</span>
+        openArticle()
+        awaitQuizTab()                   <span class="c">// Assume: no quiz on this article → skip, not fail</span>
+    },
+) {
+    openQuizSheet()                      <span class="c">// waits for "Question \d+ of \d+", not the sheet</span>
+    repeat(3) { tapByDesc("Next question") }
+    jumpToAnotherQuestion()
+    tapByDesc("Close quiz")              <span class="c">// no answer taps: they change server state</span>
+}</code></pre>
+
+<!-- 6 -->
+<h2 id="runner"><span class="n">06</span>The runner script</h2>
+<p>We wrapped the recipe in one script, <code>bench.sh</code>. One command runs every class in both compile states, pulls the traces, and prints a summary with one column per state. The full script is in <a href="#files">section 14</a>. What it does, and why:</p>
+<ol>
+  <li><b>Checks that exactly one device is attached</b> (or <code>ANDROID_SERIAL</code> is set). It writes the model, API level, app version and git commit to <code>run-info.txt</code>.</li>
+  <li><b>Installs with <code>-r</code></b>, which keeps the session.</li>
+  <li><b>Sets each compile state, then reads it back</b>, with the ProfileInstaller fallback from section 4.</li>
+  <li><b>Runs <code>am instrument</code></b> with the state as a label.</li>
+  <li><b>Pulls the <code>.perfetto-trace</code> files right after each pass.</b> The runner deletes its output folder at the start of the next run.</li>
+  <li><b>Restores <code>speed-profile</code></b> at the end, so the phone is left in a normal state.</li>
+  <li><b>Writes <code>summary.md</code> and <code>results.json</code></b> (via <code>bench_summary.py</code>), and <code>energy.md</code> when power is on.</li>
+</ol>
+<div class="note bad"><span class="t">Three script bugs that cost us time</span>
+<ul>
+  <li><b>An empty argument shifts every flag after it.</b> <code>adb shell</code> joins your command into one string and the device shell splits it again. <code>-e articleId ""</code> becomes <code>-e articleId</code>, and <code>am instrument</code> takes the next flag as the value. The error was <code>No instrumentation found for: compileState</code>. Use <code>${VAR:+-e articleId "$VAR"}</code>.</li>
+  <li><b>Do not edit the script while it runs.</b> Bash reads a script as it executes it. Our running pass stopped in the middle of a line.</li>
+  <li><b>The device can change under you.</b> With one phone attached, the script uses whatever is plugged in. We unplugged one phone, plugged in another, and the next run measured the wrong device. Check the device line in <code>run-info.txt</code> before you trust a label.</li>
+</ul>
+</div>
+
+<!-- 7 -->
+<h2 id="seam"><span class="n">07</span>Trace sections that never ship</h2>
+<p>Frame metrics tell you <i>that</i> a journey is slow. Trace sections tell you <i>where</i>. We wanted named slices for the startup sync steps and the article load pipeline (database read → decode → parse). Early in the project, hand-written <code>trace { }</code> calls had shipped in the store build, because <code>androidx.tracing</code> was a plain <code>implementation</code> dependency. So the sections had to exist in the profiling build and be impossible in the release build.</p>
+<p>The seam declares <code>traceSection</code> twice in each module that emits sections:</p>
+<div class="tbl"><table>
+<tr><th>Source set</th><th>Contains</th><th>Used by</th></tr>
+<tr><td><code>src/tracingOff/kotlin</code></td><td><code>inline fun traceSection(name, block) = block()</code>, a no-op</td><td><code>debug</code>, <code>release</code></td></tr>
+<tr><td><code>src/benchmarkRelease/kotlin</code></td><td>The real one, which calls <code>androidx.tracing.trace</code></td><td><code>benchmarkRelease</code></td></tr>
+<tr><td><code>src/main</code></td><td>Only the slice <b>names</b> (<code>TraceSections</code>), no implementation</td><td>all variants and the benchmark module</td></tr>
+</table></div>
+<p><code>androidx.tracing</code> is a <code>benchmarkReleaseImplementation</code> dependency only. A release build has nothing to call. Because the no-op is <code>inline</code>, the release build keeps only the block's body.</p>
+
+<div class="note warn"><span class="t">The trap: library modules silently use the no-op</span>
+<p>Only the app module gets the <code>benchmarkRelease</code> build type from the plugin. Our <code>:core</code> and <code>:ui</code> modules had only <code>debug</code> and <code>release</code>. So the app's <code>benchmarkRelease</code> used <code>:core</code>'s <code>release</code>, and every section in <code>:core</code> was the no-op in the very build we profiled. Nothing warned us. Declare the build type in every module that emits a section:</p>
+<pre><code>buildTypes {
+    create("benchmarkRelease") {
+        initWith(getByName("release"))
+        matchingFallbacks += listOf("release")
+    }
+}
+sourceSets {
+    getByName("debug").kotlin.srcDir("src/tracingOff/kotlin")
+    getByName("release").kotlin.srcDir("src/tracingOff/kotlin")
+}</code></pre>
+<p>Do not declare <code>traceSection</code> in <code>main</code>. A variant source set adds to <code>main</code>; it does not override it. Two declarations is a duplicate, not an override.</p>
+</div>
+
+<h3>Three rules that keep the seam from rotting</h3>
+<ol>
+  <li><b>Names cannot drift.</b> The names live in <code>main</code>. The benchmark module depends on that module and reads them through <code>TraceSectionMetric(TraceSections.READER_LOAD)</code>. We tested this: rename a slice and the build fails on both sides. A string typed twice can drift; a shared constant cannot.</li>
+  <li><b>Compile the profiling variant in CI.</b> <code>:app:compileBenchmarkReleaseSources</code> and the benchmark module's <code>compileBenchmarkReleaseKotlin</code>. Nothing else compiles the real side of the seam.</li>
+  <li><b>Match the signatures exactly</b>, with <code>crossinline</code> on both sides. Without it, a non-local <code>return</code> inside a section compiles in debug and fails only when you profile.</li>
+</ol>
+<h3>Where to put a section</h3>
+<ul>
+  <li><b>Inside <code>withContext</code>, around synchronous work.</b> <code>trace</code> is a begin/end pair on one thread. Around a suspending call, the slice closes on whichever thread resumed, and the slice is wrong.</li>
+  <li><b>For spans that suspend, use the async overload</b> (<code>traceAsync(name, cookie)</code>) with a stable cookie, for example an enum ordinal.</li>
+  <li><b>Leave cache hits untraced</b>, so the slice count means "real work done".</li>
+</ul>
+
+<!-- 8 -->
+<h2 id="composition"><span class="n">08</span>Composition tracing on Android 15+</h2>
+<p>Composition tracing shows each composable as a slice in the trace. You turn it on per run with <code>-e androidx.benchmark.fullTracing.enable true</code>. The documented setup worked on the Pixel 4a (API 33) and failed on the Pixel 6a (API 37).</p>
+<p>The reason: in the documented setup, the test APK carries <code>tracing-perfetto-binary</code>. The library copies <code>libtracing_perfetto.so</code> into the app's <code>code_cache</code> and asks the app to <code>dlopen</code> it. Android 15+ refuses to load a writable file: <code>Attempt to load writable file</code>.</p>
+<p><b>Fix:</b> also put <code>runtime-tracing</code>, <code>tracing-perfetto</code> and <code>tracing-perfetto-binary</code> into the <b>app's</b> <code>benchmarkRelease</code> variant. Then the <code>.so</code> is inside the app APK, in a read-only folder, and nothing needs to be copied. The plugin creates <code>benchmarkRelease</code> after the <code>dependencies</code> block runs, so add them through the variant API:</p>
+<pre><code>androidComponents {
+    onVariants(selector().withBuildType("benchmarkRelease")) { variant ->
+        listOf(
+            libs.androidx.compose.runtime.tracing,
+            libs.androidx.tracing.perfetto.api,
+            libs.androidx.tracing.perfetto.binary,
+        ).map { project.dependencies.create(it.get()) }.forEach {
+            variant.compileConfiguration.dependencies.add(it)
+            variant.runtimeConfiguration.dependencies.add(it)
+        }
+    }
+}</code></pre>
+<p class="note"><span class="t">Version catalog naming</span>A catalog cannot hold both <code>androidx-tracing-perfetto</code> and <code>androidx-tracing-perfetto-binary</code>. The accessor <code>libs.androidx.tracing.perfetto</code> cannot be a library and a group at the same time. We named the first one <code>androidx-tracing-perfetto-api</code>. Also, <code>runtime-tracing</code> pins the Compose <code>runtime</code> version exactly, so keep it equal to what your BOM resolves.</p>
+<p class="note warn"><span class="t">Use composition numbers to rank, not as absolute cost</span>The instrumentation adds work to every composable. Our quiz sheet's P99 was 41.7 ms with tracing and 39.1 ms without. Take frame numbers from untraced runs.</p>
+
+<!-- 9 -->
+<h2 id="power"><span class="n">09</span>Energy without PowerMetric</h2>
+<p><code>PowerMetric(PowerMetric.Type.Energy())</code> reads the on-device power rails (ODPM). Only Pixel 6 and newer have them in our set; the Samsung did not. On the Pixel 6a, the metric reported no numbers.</p>
+<p>The cause: the library's support check reads the rails' sysfs node as the shell user, and newer user builds deny that read. But Perfetto's own power probe, which the metric uses for the real data, reads the rails fine. The counters are in every trace.</p>
+<ul>
+  <li>We added <code>-e powerMetricsForce true</code> to skip the library's check.</li>
+  <li>We read the rails back from the traces with a small script (<code>rails_energy.py</code>) and <code>trace_processor</code>. Each rail is a cumulative counter in micro-watt-seconds, so the energy for one iteration is last sample − first sample.</li>
+</ul>
+<pre><code>SELECT t.name, MAX(c.value) - MIN(c.value) AS uws,
+       (MAX(c.ts) - MIN(c.ts)) / 1e9 AS secs
+FROM counter_track t JOIN counter c ON c.track_id = t.id
+WHERE t.name GLOB 'power.rails.*'
+GROUP BY t.name;</code></pre>
+<p>The result covers the whole traced window (launch, journey and idle wait), not the journey only. Compare compile states and builds with it, not absolute joules.</p>
+
+<!-- 10 -->
+<h2 id="devices"><span class="n">10</span>Four phones, one table</h2>
+<p>All numbers are medians in milliseconds, in the <code>speed-profile</code> state. "Overrun" is <code>frameOverrunMs</code>: how late a frame was past its deadline. A negative value is headroom.</p>
+<div class="tbl"><table>
+<tr><th>speed-profile</th><th class="n">Pixel 4a</th><th class="n">Pixel 6a</th><th class="n">Flip6</th><th class="n">moto g62</th></tr>
+<tr><td>Android / refresh</td><td class="n">13 · 60 Hz</td><td class="n">17 · 60 Hz</td><td class="n">16 · 120 Hz</td><td class="n">13 · 120 Hz</td></tr>
+<tr><td>frame budget</td><td class="n">16.6</td><td class="n">16.6</td><td class="n">8.3</td><td class="n">8.3</td></tr>
+<tr><td>cold TTID</td><td class="n">570</td><td class="n">212</td><td class="n">270</td><td class="n"><b>582</b></td></tr>
+<tr><td>warm TTID</td><td class="n">122</td><td class="n">66</td><td class="n">86</td><td class="n"><b>159</b></td></tr>
+<tr><td>cold TTFD</td><td class="n">1,147</td><td class="n">769</td><td class="n">781</td><td class="n"><b>1,166</b></td></tr>
+<tr><td>reader load / parse</td><td class="n">93 / 56 ¹</td><td class="n">112 / 58</td><td class="n">65 / 39</td><td class="n"><b>184 / 131</b></td></tr>
+<tr><td>reader overrun P90 / P99</td><td class="n">32 / 92 ²</td><td class="n">−1.6 / 17.8</td><td class="n">8.1 / 17.5</td><td class="n"><b>6.8 / 29.9</b></td></tr>
+<tr><td>cold RSS anon</td><td class="n">45 MB</td><td class="n">—</td><td class="n">86 MB</td><td class="n">51 MB</td></tr>
+</table></div>
+<p class="cap">¹ a 2-block article; the others used a 13-block article. ² before the reader fixes in F1; the other three phones ran after them. The moto g62 cold TTID is before the startup fixes (F9, F11), which took it to 450.</p>
+<p>The Flip6 used about 30 MB more anonymous memory than the moto with the same build. That is the Samsung runtime, not the app. On a 120 Hz phone, an overrun of about 8 ms is one missed frame, not a visible stutter. Read 120 Hz numbers with that budget in mind.</p>
+
+<!-- 11 -->
+<h2 id="findings"><span class="n">11</span>What we found and fixed</h2>
+<p>We numbered findings in the order we found them. They are grouped here by topic.</p>
+
+<div class="finding" id="f1">
+<h3>F1 · Opening an article janked for about a second <span class="tag bad">fixed</span></h3>
+<p>Scrolling was fine once compiled. The jank was the article's <b>first composition</b>: one frame of 60 to 222 ms, with up to 185 ms in <code>AndroidOwner:measureAndLayout</code>, all main-thread CPU (Pixel 4a).</p>
+<p>Composition tracing inside that frame showed three causes:</p>
+<ul>
+  <li><b><code>BoxWithConstraints</code></b> around every table and around the whole screen. It subcomposes during layout. It cost 32 ms in one frame.</li>
+  <li><b>The whole article was one lazy item.</b> Item 0 held every block, so the first frame composed everything, not one screen.</li>
+  <li><b>A recomposition storm.</b> The quiz data, comment counts and ratings each arrived in the UI state from separate jobs, and each one recomposed the article (163 recompositions during the open).</li>
+</ul>
+<p><b>Round 1:</b> we removed <code>BoxWithConstraints</code>. The table now computes widths in its own measure policy. The screen reads its content width from a <code>CompositionLocal</code> that is set once at the top. We batched the late emissions into one state update, and moved scroll-derived state into leaf composables.</p>
+<p><b>Round 2:</b> we split each article block into several lazy items (header, one per content group, footer).</p>
+<div class="tbl"><table>
+<tr><th>reader, Pixel 4a, speed-profile</th><th class="n">before</th><th class="n">round 1</th><th class="n">round 2</th></tr>
+<tr><td>longest layout frame (5 iterations)</td><td class="n">59–185</td><td class="n"><b>28–51</b></td><td class="n">32–56</td></tr>
+<tr><td>overrun P50 / P90 / P99</td><td class="n">1.0 / 31.6 / 92</td><td class="n">1.2 / <b>18.5</b> / 87</td><td class="n">−0.7 / 27.9 / 108</td></tr>
+<tr><td>frame CPU P99</td><td class="n">90.8</td><td class="n"><b>71.3</b></td><td class="n">86.5</td></tr>
+</table></div>
+<p>Round 1 was the win: one 60–185 ms frame became three 22–42 ms frames. Round 2 looked neutral on this article, because its first screen is one 22-cell table, which is one item either way. On a 13-block article, round 2 was clean: no composition frame above 39 ms, P90 overrun 14.7. We kept it. (The P99 changes between rounds are shader-compile noise, 354–447 ms per cold trace, not code.)</p>
+<p>What is left is text measurement, about 0.9 ms per <code>AnnotatedString</code> paragraph. The next step is to send paragraphs with no styling through the plain <code>String</code> text path, which costs about half.</p>
+</div>
+
+<div class="finding" id="f2">
+<h3>F2 · The baseline profile: the first answer was wrong <span class="tag warn">revised</span></h3>
+<p>On the Pixel 4a, the profile gave almost nothing on cold start, and a lot on the reader:</p>
+<div class="tbl"><table>
+<tr><th>Pixel 4a</th><th class="n">verify</th><th class="n">speed-profile</th><th class="n">Δ</th></tr>
+<tr><td>cold TTID</td><td class="n">575</td><td class="n">570</td><td class="n">−1 %</td></tr>
+<tr><td>warm TTID</td><td class="n">133</td><td class="n">122</td><td class="n">−9 %</td></tr>
+<tr><td>reader load</td><td class="n">157</td><td class="n">93</td><td class="n"><b>−40 %</b></td></tr>
+<tr><td>Home fling overrun P99</td><td class="n">16.1</td><td class="n">0.0</td><td class="n">jank → none</td></tr>
+</table></div>
+<p>We first wrote "the baseline profile does nothing for cold start". The Flip6 seemed to agree. Then the moto g62 showed the opposite:</p>
+<div class="tbl"><table>
+<tr><th>moto g62 5G</th><th class="n">verify</th><th class="n">speed-profile</th><th class="n">Δ</th></tr>
+<tr><td>cold TTID</td><td class="n">644</td><td class="n">582</td><td class="n"><b>−10 %</b></td></tr>
+<tr><td>warm TTID</td><td class="n">183</td><td class="n">159</td><td class="n">−13 %</td></tr>
+<tr><td>startup sync</td><td class="n">848</td><td class="n">619</td><td class="n">−27 %</td></tr>
+<tr><td>reader load</td><td class="n">394</td><td class="n">184</td><td class="n"><b>−53 %</b></td></tr>
+<tr><td>reader overrun P99</td><td class="n">59.8</td><td class="n">29.9</td><td class="n"><b>−50 %</b></td></tr>
+</table></div>
+<p><b>The profile gives the most where the phone is weakest</b>, and that is where your users feel it. The Pixel 4a result was a property of that phone, not a general rule. On the Pixel 6a, the profile also saved 16–24 % of CPU energy per journey: JIT work costs battery too.</p>
+<p>A second lesson: our profile generator journeys covered only the signed-out path (splash → landing). The code that is hot for a real user (the reader) was not in them. Add a signed-in journey to the generator.</p>
+</div>
+
+<div class="finding" id="f3">
+<h3>F3 · Cold start: most of the main thread was waiting <span class="tag info">explained</span></h3>
+<p>Main-thread state during a 567 ms cold TTID on the Pixel 4a:</p>
+<div class="bars">
+<div class="bar"><span class="lab">sleeping</span><div class="track"><div class="fill mute" style="width:100%"></div></div><span class="val">282 ms</span></div>
+<div class="bar"><span class="lab">running</span><div class="track"><div class="fill" style="width:50%"></div></div><span class="val">141 ms</span></div>
+<div class="bar"><span class="lab">I/O wait</span><div class="track"><div class="fill mute" style="width:29%"></div></div><span class="val">81 ms</span></div>
+<div class="bar"><span class="lab">runnable</span><div class="track"><div class="fill mute" style="width:9%"></div></div><span class="val">24 ms</span></div>
+</div>
+<p>The biggest single wait was in the second frame: 137 ms asleep while the RenderThread compiled a GPU shader for the splash animation (<code>shader_compile → cache_miss → driver_compile_shader + driver_link_program</code>). It was in every iteration, because <code>StartupMode.COLD</code> drops the shader cache each time. So this is the cost of the <b>first launch after an install or update</b>, not of every cold start. With a warm shader cache, cold TTID was about 430–450 ms.</p>
+<p>Other items on the critical path: 54 ms to open the dex in <code>bindApplication</code>, 17 ms of crash-reporter init, 27 ms of binder calls to <code>keystore2</code> on the main thread (see F11), and about 150 ms of analytics SDK CPU work that competed for the big cores during the launch.</p>
+</div>
+
+<div class="finding" id="f9">
+<h3>F9 · The splash shader: draw nothing, not less <span class="tag good">fixed · −97 to −156 ms</span></h3>
+<p>The splash showed a field of dots. Its draw function drew about 1,700 circles at full opacity on the first frame. Skia draws circles through its round-rect path, and the trace showed 2,648 <code>FillRRectOp</code> in one frame. That frame was the first use of that GPU program in the process, so it compiled the shader. It was also the frame that ended the launch, because <code>setKeepOnScreenCondition</code> held the system splash until the session was ready.</p>
+<p><b>First attempt: draw fewer dots.</b> We made the field grow in from a few dots. The launch frame drew 36 dots instead of 1,700. Cold TTID moved only 644 → 598 ms. The program compiles on the <b>first</b> round-rect, not the thousandth. A smaller count buys nothing.</p>
+<p>There was a second problem. The grow-in clock started at composition, but the system splash hid the app for a few hundred milliseconds. So the animation was already half done before anyone could see it.</p>
+<p><b>The fix: start the animation on the field's first draw.</b> A plain (non-snapshot) flag is set in the draw phase and read from a frame callback. The launch frame now draws <b>zero</b> dots. The shader compiles in a later frame, inside the splash's minimum display time, where nobody waits for it.</p>
+<div class="tbl"><table>
+<tr><th>moto g62, cold start</th><th class="n">before</th><th class="n">after</th><th class="n">Δ</th></tr>
+<tr><td>TTID · verify</td><td class="n">644</td><td class="n"><b>488</b></td><td class="n">−156</td></tr>
+<tr><td>TTID · speed-profile</td><td class="n">582</td><td class="n"><b>484</b></td><td class="n">−97</td></tr>
+<tr><td>TTFD · verify</td><td class="n">1,351</td><td class="n">1,187</td><td class="n">−164</td></tr>
+<tr><td>TTFD · speed-profile</td><td class="n">1,166</td><td class="n">1,072</td><td class="n">−94</td></tr>
+</table></div>
+<p>The traces confirm the mechanism: the launch frame is now 6–8 ms with zero <code>FillRRectOp</code> and zero <code>shader_compile</code>. There is no shader warm-up API, and baseline profiles cover bytecode only. To keep a shader compile out of your launch, keep its draw out of the launch frame.</p>
+<p class="cap">This helps the first launch after an install or update. The shader cache persists, so the everyday cold start does not change. It improves the first impression, not the daily number.</p>
+</div>
+
+<div class="finding" id="f11">
+<h3>F11 · Keystore decryption ran on the main thread <span class="tag good">fixed · −35 ms</span></h3>
+<p>On the moto g62 the main thread made 6 binder calls to <code>keystore2</code> (53 ms) during the launch. The path:</p>
+<pre><code>viewModelScope.launch {                         <span class="c">// Dispatchers.Main.immediate</span>
+    isLoggedIn.first()                          <span class="c">// collects ↓ on the main thread</span>
+}
+val isLoggedIn = storedToken.map { decrypt(it) } <span class="c">// no flowOn: map runs in the COLLECTOR's context</span></code></pre>
+<p><code>Flow.map</code> runs in the collector's context. With no <code>flowOn</code>, the decryption ran on the main thread, while the system splash waited for the answer. A second defect: the code loaded the Keystore and looked up the key again on every call. That made 14 Keystore round trips per launch where 2 are enough.</p>
+<p><b>Fix:</b> <code>flowOn(Dispatchers.Default)</code> on the encrypted-value flows, and cache the key handle. Main-thread <code>keystore2</code> calls went from 6 (53 ms) to 0.</p>
+<div class="tbl"><table>
+<tr><th>moto g62</th><th class="n">before</th><th class="n">after</th><th class="n">Δ</th></tr>
+<tr><td>cold TTID · speed-profile</td><td class="n">484.5</td><td class="n"><b>449.8</b></td><td class="n">−34.7</td></tr>
+<tr><td>cold TTFD · speed-profile</td><td class="n">1,072</td><td class="n">1,025</td><td class="n">−47</td></tr>
+<tr><td>warm TTID · verify</td><td class="n">171.5</td><td class="n">156.7</td><td class="n">−14.8</td></tr>
+</table></div>
+<p class="cap">The Keystore work still takes time on a background thread on this phone: hardware-backed key operations are slow on this SoC. It no longer blocks the first frame.</p>
+</div>
+
+<div class="finding" id="f10">
+<h3>F10 · The quiz sheet was the worst journey on the low-end phone <span class="tag bad">explained</span></h3>
+<p>The first suite had no quiz coverage. When we added the quiz-sheet journey, it became the worst journey on the moto g62:</p>
+<div class="tbl"><table>
+<tr><th>moto g62</th><th class="n">quiz · verify</th><th class="n">quiz · speed-profile</th><th class="n">reader · speed-profile</th></tr>
+<tr><td>overrun P90</td><td class="n">34.6</td><td class="n"><b>10.6</b></td><td class="n">6.8</td></tr>
+<tr><td>overrun P99</td><td class="n">132.2</td><td class="n"><b>56.2</b></td><td class="n">29.9</td></tr>
+<tr><td>frame CPU P99</td><td class="n">50.8</td><td class="n">24.8</td><td class="n">26.6</td></tr>
+</table></div>
+<p>P99 56 ms is about seven missed 120 Hz frames. The worst frame (65 ms) was CPU-bound, but <code>measureAndLayout</code> in it took only 1 ms, so it was not F1 again. The trace showed <code>relayoutWindow#first=true</code>: the sheet is a <code>Dialog</code>, its own window, created in that frame. The frame paid for window creation, the first composition of a question (<code>Compose:onRemembered</code> 10 ms), and a 12 ms measure, while the entry animation ran.</p>
+<p><b>Is it the data?</b> We added trace sections to the quiz data path. The fetch was 274 of the 275 ms load, and it did not change with the compile state: it is network time. Parsing (0.2 ms), the reference walk (0.4 ms) and building the set (2.0 ms) were under 3 ms in total. So the sheet's jank is composition, not data.</p>
+<p><b>Is it the screen behind the sheet?</b> Composition tracing showed the reader's route composable at 15.6 ms when the sheet opened. We almost refactored the screen's state for it. Then we computed self time:</p>
+<div class="tbl"><table>
+<tr><th>slice</th><th class="n">inclusive</th><th class="n">self</th></tr>
+<tr><td><code>ReaderRoute</code></td><td class="n">15.62</td><td class="n"><b>1.24</b></td></tr>
+<tr><td>&nbsp;⤷ <code>ReaderScreen</code> (recomposed when the sheet opened)</td><td class="n">4.29</td><td class="n"><b>0.50</b></td></tr>
+<tr><td>&nbsp;⤷ sheet → <code>Dialog</code></td><td class="n">9.70</td><td class="n">0.26</td></tr>
+<tr><td><code>Dialog</code> (window creation)</td><td class="n">6.17</td><td class="n">2.75</td></tr>
+</table></div>
+<p>Most of the 15.6 ms was the sheet's own first composition, which has to happen. The screen behind it already skipped well (stable data classes, state read through <code>State</code> objects, <code>remember</code> keyed on the content). The refactor would have saved 0.5 ms.</p>
+</div>
+
+<div class="finding" id="f10b">
+<h3>F10b · Animated colours read by value: 37 recompositions → 7 <span class="tag good">fixed · hygiene, not speed</span></h3>
+<p>The sheet has a rail of question numbers. Each card took <code>active: Boolean</code> as a parameter and read three <code>animateColorAsState</code> values in composition, then passed them to <code>Modifier.border</code>, <code>Modifier.background</code> and a text colour. These APIs have no lambda overload. So each page change recomposed all 37 cards, every frame of the animation.</p>
+<p><b>Fix:</b> move each animation into a small leaf composable that owns nothing else (a border box with <code>matchParentSize()</code>, and the number token). The geometry and pixels stay the same.</p>
+<div class="tbl"><table>
+<tr><th>composition tracing</th><th class="n">before</th><th class="n">after</th></tr>
+<tr><td>rail card compositions</td><td class="n">37</td><td class="n"><b>7</b></td></tr>
+<tr><td>rail card self time</td><td class="n">8.6 ms</td><td class="n"><b>0.51 ms</b></td></tr>
+<tr><td>rail total self time</td><td class="n">8.6 ms</td><td class="n">2.34 ms</td></tr>
+</table></div>
+<p><b>The frames did not move, and the reason is noise.</b> Five untraced runs on one phone gave pre-fix frame CPU P99 values of 23.7, 29.6 and 34.3 ms with <i>identical</i> builds, and post-fix values of 29.5 and 29.7. A 10 ms spread between identical builds hides any effect of this size. Our first post-fix run looked like a regression only because we compared it with the low outlier. We kept the change because it removes real main-thread work, but we did not count it as a speed win.</p>
+<p>Two more facts about this frame. Nothing in the rail could move its P99: that frame is the <code>Dialog</code> window creation. And about 35 ms of main-thread self time in the journey was accessibility work (<code>getAllUncoveredSemanticsNodesToIntObjectMap</code> 23 ms, <code>ContentCapture</code> 12 ms). UiAutomator is an accessibility client, so the benchmark itself causes that work. A user with no accessibility service does not pay it.</p>
+</div>
+
+<div class="finding" id="f4">
+<h3>F4 · TTFD was set by the splash, by design <span class="tag info">no action</span></h3>
+<p>The gap between TTID and TTFD stayed in a narrow band (530–700 ms) across start modes and compile states, and it did not follow a network call whose time changed from 94 to 344 ms. A gap that does not move when the work changes is a timer, not work. It was the splash's 400 ms minimum display time plus the first content frame of Home. Know your floors before you try to optimize TTFD.</p>
+</div>
+
+<div class="finding" id="f5">
+<h3>F5 · Startup sync was network-bound <span class="tag info">by design</span></h3>
+<p>The cold startup sync took 685–741 ms on the Pixel 4a. One profile request runs first, then three feeds run in parallel. About 450 ms of the cold figure was connection setup and JIT of the network stack, not payload; the warm run took about 220 ms. It never blocks a returning user. A cheap win: open the connection in parallel with the first request.</p>
+</div>
+
+<div class="finding" id="f6">
+<h3>F6 · Native memory grew 16 MB and stayed <span class="tag warn">open</span></h3>
+<div class="tbl"><table>
+<tr><th>Pixel 4a (debuggable build, for heap dumps)</th><th class="n">Java heap</th><th class="n">native heap</th></tr>
+<tr><td>Home, after sign-in</td><td class="n">20.3 MB</td><td class="n">32.0 MB</td></tr>
+<tr><td>reader open + 2 flings</td><td class="n">24.2</td><td class="n">45.8</td></tr>
+<tr><td>back on Home, 20 s idle</td><td class="n">20.1</td><td class="n"><b>48.5</b></td></tr>
+</table></div>
+<p>The Java heap goes back to its start. The native heap does not (+16.5 MB). Candidates: the SQLite page cache, Skia glyph caches, or the image loader's bitmap pool. We have not investigated it yet. Note that heap dumps need a debuggable build, so measure memory trends in both build types.</p>
+</div>
+
+<div class="finding" id="f7">
+<h3>F7 · APK size: 5.27 MB <span class="tag info">size</span></h3>
+<p>Dex was 3.9 MB (50.9 k methods). Classes after R8, by original package: Google Play services 1,331, <code>compose.ui</code> 1,027, <code>compose.foundation</code> 823, <b>media3 647</b>, our own code about 1,060, Firebase 442, Guava (transitive) 204.</p>
+<p>media3 was there only for audio playback in one feature. <code>MediaPlayer</code>, or a smaller media3 setup, would remove about 10 % of the dex. Look at the class count per package after R8: it shows you which dependency pays for which feature.</p>
+</div>
+
+<!-- 12 -->
+<h2 id="method"><span class="n">12</span>Method lessons</h2>
+<h3>Compute self time before you blame a function</h3>
+<p>Composition-tracing slices are inclusive: a parent's duration contains its children. Our largest "culprit" had 1.24 ms of its own work in a 15.6 ms slice. Run this in <code>trace_processor</code> before you name a cause:</p>
+<pre><code>SELECT s.name,
+       s.dur / 1e6                               AS inclusive_ms,
+       (s.dur - IFNULL(SUM(c.dur), 0)) / 1e6     AS self_ms
+FROM slice s
+LEFT JOIN slice c ON c.parent_id = s.id
+WHERE s.name LIKE 'ReaderRoute%'
+GROUP BY s.id
+ORDER BY inclusive_ms DESC;</code></pre>
+<h3>Know your noise before you compare</h3>
+<ul>
+  <li>10 iterations was fine for startup. 5 iterations was too few for P99 on the quiz journey: identical builds spread by about 10 ms. Raise the count, or run the baseline and the change several times, before you believe a P99 change.</li>
+  <li>Compare with a control run of the old build on the same day and phone, not with a number from last week.</li>
+  <li>Shader compile time varies a lot between cold traces (354–447 ms on one phone). Look at the frames before you credit or blame code for a P99 change.</li>
+</ul>
+<h3>Know what the tool adds</h3>
+<ul>
+  <li>UiAutomator is an accessibility client. It makes Compose build its semantics tree. Absolute frame numbers are a little high; comparisons between journeys and builds measured the same way are still valid.</li>
+  <li>Composition tracing adds cost to every composable. Rank with it; measure without it.</li>
+  <li><code>StartupMode.COLD</code> drops the shader cache. The ~100 ms of <code>shader_compile</code> in cold traces is the first-launch cost, not the daily cost.</li>
+</ul>
+<h3>Look at thread state, not only duration</h3>
+<p>For each long frame, ask: was the main thread running, sleeping or blocked on I/O? Our 102 ms "reader" frame on the moto g62 was 99 ms asleep and 3 ms running. It waited on a RenderThread shader compile. It was not composition at all.</p>
+<h3>Measure the thing you suspect before you fix it</h3>
+<p>We suspected content decoding and parsing. Measured, decoding was under 1 ms per block and the quiz data path was 99.6 % network. Trace sections settled in minutes what we would have argued about for days.</p>
+
+<!-- 13 -->
+<h2 id="quirks"><span class="n">13</span>Device and tool quirks</h2>
+<div class="tbl"><table>
+<tr><th>Where</th><th>What happened</th><th>Workaround</th></tr>
+<tr><td>Samsung (One UI)</td><td>A "Circle to Search" tip appeared after <code>pressHome()</code> and hid the app from UiAutomator.</td><td>If the anchor is missing, press Back once and wait again.</td></tr>
+<tr><td>Android Studio</td><td>"Running Devices" mirroring attached again when the phone was plugged back in. The library refuses to measure (<code>DEVICE-MIRRORING</code>).</td><td>Close the mirroring tab for that phone during runs.</td></tr>
+<tr><td>Pixel 6+ user builds</td><td><code>PowerMetric</code> reports nothing.</td><td>Force flag + read the rails from the trace (section 9).</td></tr>
+<tr><td>Samsung</td><td>No ODPM power rails.</td><td>Measure energy on a Pixel.</td></tr>
+<tr><td>Android 15+</td><td>Composition tracing fails: writable <code>.so</code> refused.</td><td>Ship the binary in the app's profiling variant (section 8).</td></tr>
+<tr><td>Benchmark runner</td><td>Deletes its output folder at the start of each run.</td><td>Pull traces after every pass.</td></tr>
+<tr><td><code>am instrument</code></td><td><code>Class#method</code> filters do not match parameterized test names.</td><td>Filter by class.</td></tr>
+<tr><td>Slow SoC, fresh sign-in</td><td>The list was not scrollable within 5 s, so <code>Assume</code> skipped the test.</td><td>Use a longer wait (10 s).</td></tr>
+<tr><td>Non-rooted phone</td><td>COLD mode needs to signal the app to drop its shader cache.</td><td>Add <code>androidx.profileinstaller</code> (1.3.0+) to the app.</td></tr>
+</table></div>
+
+<!-- 14 -->
+<h2 id="files"><span class="n">14</span>The harness files</h2>
+<p>These are generic versions of what we ran. Package names are <code>com.example.*</code>; change the ids, the anchors (tab names, content descriptions) and the deep link to match your app.</p>
+<div class="files">
+  <a class="file" href="https://github.com/DarshReddy/android-benchmark-field-guide/blob/main/harness/Benchmarks.kt"><b>Benchmarks.kt</b><span>The four journeys, the <code>Ignore</code> pattern, power opt-in, fling helpers.</span></a>
+  <a class="file" href="https://github.com/DarshReddy/android-benchmark-field-guide/blob/main/harness/bench.sh"><b>bench.sh</b><span>One-command runner: compile states, <code>am instrument</code>, trace pull, summary.</span></a>
+  <a class="file" href="https://github.com/DarshReddy/android-benchmark-field-guide/blob/main/harness/bench_summary.py"><b>bench_summary.py</b><span>Parses the instrument logs into <code>results.json</code> and a Markdown table.</span></a>
+  <a class="file" href="https://github.com/DarshReddy/android-benchmark-field-guide/blob/main/harness/rails_energy.py"><b>rails_energy.py</b><span>Energy per journey from the power rails inside the traces.</span></a>
+  <a class="file" href="https://github.com/DarshReddy/android-benchmark-field-guide/tree/main/harness/trace-seam"><b>trace-seam/</b><span>The no-op and real <code>traceSection</code>, the shared names, and the Gradle wiring.</span></a>
+</div>
+<p><code>bench.sh</code> expects the two Python scripts in <code>tools/</code> next to it, and fetches <code>trace_processor</code> to the repository root on first use.</p>
+
+<!-- 15 -->
+<h2 id="checklist"><span class="n">15</span>Start-here checklist</h2>
+<ul class="check">
+  <li>Add the <code>androidx.baselineprofile</code> plugin and a <code>com.android.test</code> benchmark module.</li>
+  <li>Add <code>androidx.profileinstaller</code> to the app.</li>
+  <li>Get at least one low-end phone. Note its refresh rate.</li>
+  <li>Use <code>CompilationMode.Ignore()</code> with a <code>compileState</code> label. Run with <code>am instrument</code>.</li>
+  <li>Sign in once by hand. Install with <code>-r</code> only.</li>
+  <li>Measure <code>verify</code> and <code>speed-profile</code>. Read the state back after each compile.</li>
+  <li>Add <code>ReportDrawnWhen</code> to your first real screen.</li>
+  <li>Write one journey per question you want answered. Never change server state in a journey.</li>
+  <li>Add trace sections behind a variant seam, with shared names. Compile the profiling variant in CI.</li>
+  <li>Pull traces after every pass. Record the device and commit with every run.</li>
+  <li>For each long frame, check thread state and compute self time before you fix anything.</li>
+  <li>Run a control (old build) next to every "after" run. Do not trust a P99 change from 5 iterations.</li>
+</ul>
+
+<footer>
+  <p>Numbers come from real runs on four retail phones in August 2026, on a production app. Your app and your phones will differ; the method should transfer. The code in <code>harness/</code> is under the MIT license.</p>
+</footer>
+</main>
+</div>
+<button class="theme" type="button" id="theme" aria-label="Toggle colour theme">◐ theme</button>
+<script>
+(function(){
+  var root=document.documentElement,btn=document.getElementById('theme');
+  try{var s=localStorage.getItem('theme');if(s)root.setAttribute('data-theme',s);}catch(e){}
+  btn.addEventListener('click',function(){
+    var cur=root.getAttribute('data-theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');
+    var next=cur==='dark'?'light':'dark';root.setAttribute('data-theme',next);
+    try{localStorage.setItem('theme',next);}catch(e){}
+  });
+})();
+</script>
+</body>
+</html>
